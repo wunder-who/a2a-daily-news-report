@@ -594,12 +594,18 @@ async def gather_news(q: Query, progress: ProgressCb | None = None,
 
     async def run(name, fn):
         t0 = time.monotonic()
+        cm = None
         try:
-            res = await asyncio.wait_for(fn(client, q), timeout=SOURCE_TIMEOUT_S)
+            async with asyncio.timeout(SOURCE_TIMEOUT_S) as cm:
+                res = await fn(client, q)
             st = {"ok": True, "fetched": len(res), "error": ""}
-        except asyncio.TimeoutError:
+        except TimeoutError as e:
             res = []
-            st = {"ok": False, "fetched": 0, "error": f"TimeoutError: timed out after {SOURCE_TIMEOUT_S}s"}
+            if cm is not None and cm.expired():  # our per-source deadline, not one raised inside the source
+                err = f"TimeoutError: timed out after {SOURCE_TIMEOUT_S}s"
+            else:
+                err = f"{type(e).__name__}: {e or 'timed out'}"[:200]
+            st = {"ok": False, "fetched": 0, "error": err}
         except Exception as e:  # noqa: BLE001 - one bad source must not kill the briefing
             res = []
             st = {"ok": False, "fetched": 0, "error": f"{type(e).__name__}: {e}"[:200]}

@@ -118,3 +118,11 @@ def test_agent_card_has_no_empty_example():
     card = news_agent.build_card("127.0.0.1", 9998)
     examples = [ex for s in card.skills for ex in s.examples]
     assert examples and all(ex.strip() for ex in examples)
+
+
+async def test_inner_timeout_error_is_not_labelled_as_source_timeout():
+    async def inner_timeout(client, q):
+        raise TimeoutError("upstream read timed out")
+    _, status = await gather_news(Query(), sources=[("inner", inner_timeout)])
+    err = status["inner"]["error"]
+    assert "upstream read timed out" in err and "after" not in err
