@@ -16,11 +16,11 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 
 # Hello World demo
-cd demo && python server.py &          # then: python client.py "hello A2A"
+(cd demo && python server.py &)         # then: cd demo && python client.py "hello A2A"
 
-# Daily briefing
-cd briefing && python news_agent.py &  # then: python briefing_client.py --stream
-python -m pytest -q                    # (in briefing/) run the tests
+# Daily briefing (from the repo root)
+(cd briefing && python news_agent.py &)  # then: cd briefing && python briefing_client.py --stream
+cd briefing && python -m pytest -q       # run the tests (pytest config lives in briefing/)
 ```
 See each folder's README for details.
 

@@ -9,6 +9,7 @@ recorded in the status report and never breaks the briefing.
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import re
 import time
@@ -20,6 +21,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import feedparser
 import httpx
+
+log = logging.getLogger(__name__)
 
 USER_AGENT = "a2a-briefing/0.2 (+daily news briefing demo)"
 SECTIONS = ("opensource", "world", "politics")
@@ -261,7 +264,8 @@ async def fetch_hn(client: httpx.AsyncClient, q: Query) -> list[NewsItem]:
         if isinstance(res, Exception):
             continue
         for h in res:
-            hits[h["objectID"]] = h
+            if isinstance(h, dict) and h.get("objectID"):
+                hits[h["objectID"]] = h
     items = []
     for h in hits.values():
         title = h.get("title") or ""
@@ -270,9 +274,13 @@ async def fetch_hn(client: httpx.AsyncClient, q: Query) -> list[NewsItem]:
             continue
         if not is_open_source_related(title, url, strict=bool(q.topic)):
             continue
+        try:
+            published = datetime.fromtimestamp(int(h["created_at_i"]), tz=timezone.utc)
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            continue  # skip one malformed hit rather than dropping the whole source
         items.append(NewsItem(
             title=title, url=url, source="Hacker News",
-            published=datetime.fromtimestamp(h["created_at_i"], tz=timezone.utc),
+            published=published,
             kind="hn", points=int(h.get("points") or 0),
             comments=int(h.get("num_comments") or 0),
             discussion_url=f"https://news.ycombinator.com/item?id={h['objectID']}",
@@ -298,12 +306,17 @@ async def fetch_github(client: httpx.AsyncClient, q: Query) -> list[NewsItem]:
     r.raise_for_status()
     items = []
     for repo in r.json().get("items", []):
+        try:
+            name, html_url = repo["full_name"], repo["html_url"]
+            published = datetime.fromisoformat(repo["created_at"].replace("Z", "+00:00"))
+        except (KeyError, TypeError, AttributeError, ValueError):
+            continue  # skip one malformed repo rather than dropping the whole source
         desc = repo.get("description") or ""
         lang = repo.get("language") or ""
-        title = repo["full_name"] + (f": {desc}" if desc else "")
+        title = name + (f": {desc}" if desc else "")
         items.append(NewsItem(
-            title=title[:200], url=repo["html_url"], source="GitHub (new & rising)",
-            published=datetime.fromisoformat(repo["created_at"].replace("Z", "+00:00")),
+            title=title[:200], url=html_url, source="GitHub (new & rising)",
+            published=published,
             kind="github", points=int(repo.get("stargazers_count") or 0),
             summary=(f"[{lang}] " if lang else "") + desc[:240],
         ))
@@ -354,7 +367,8 @@ OPINION_RE = re.compile(r"/commentisfree/|/opinion/|/opinions/|/podcasts?/", re.
 # world/politics: skip lifestyle, culture and sport sections that general feeds mix in
 NON_NEWS_RE = re.compile(r"/(lifeandstyle|culture|film|music|books|food|fashion|travel|sports?|"
                          r"football|tv-and-radio|stage|games|artanddesign|wellness|recipes)/", re.I)
-BOILERPLATE_RE = re.compile(r"\s*(Get our breaking news email|Sign up for |Continue reading)\b.*$", re.I)
+BOILERPLATE_RE = re.compile(r"\s*(Get our breaking news email|Sign up for |Continue reading|"
+                            r"Want to get this in your inbox)\b.*$", re.I)
 OPINION_TITLE_RE = re.compile(r"[-–]\s*podcast\s*$|^\s*opinion\s*[:|]", re.I)
 
 
@@ -374,6 +388,12 @@ async def fetch_feed(client: httpx.AsyncClient, q: Query, feed: Feed) -> list[Ne
     parsed = feedparser.parse(r.content)
     if parsed.bozo and not parsed.entries:
         raise RuntimeError(f"unparseable feed: {parsed.bozo_exception}")
+    if not parsed.entries and not parsed.get("version"):
+        # HTTP 200 but not RSS/Atom (empty body, HTML block/consent/captcha page):
+        # report the source as failed instead of a silent "healthy, 0 items".
+        ctype = r.headers.get("content-type", "").split(";")[0].strip() or "unknown"
+        kind = "empty response" if not r.content.strip() else f"not an RSS/Atom feed (content-type {ctype})"
+        raise RuntimeError(f"{kind} from {feed.url}")
     items = []
     for e in parsed.entries:
         published = _ts(e.get("published_parsed") or e.get("updated_parsed"))
@@ -393,6 +413,9 @@ async def fetch_feed(client: httpx.AsyncClient, q: Query, feed: Feed) -> list[Ne
             it.region = "au" if (feed.region == "au" or AU_RE.search(f"{title} {summary}")) else "intl"
         items.append(it)
     return items
+
+
+SOURCE_TIMEOUT_S = 25
 
 
 SourceFn = Callable[[httpx.AsyncClient, Query], Awaitable[list[NewsItem]]]
@@ -572,8 +595,11 @@ async def gather_news(q: Query, progress: ProgressCb | None = None,
     async def run(name, fn):
         t0 = time.monotonic()
         try:
-            res = await asyncio.wait_for(fn(client, q), timeout=25)
+            res = await asyncio.wait_for(fn(client, q), timeout=SOURCE_TIMEOUT_S)
             st = {"ok": True, "fetched": len(res), "error": ""}
+        except asyncio.TimeoutError:
+            res = []
+            st = {"ok": False, "fetched": 0, "error": f"TimeoutError: timed out after {SOURCE_TIMEOUT_S}s"}
         except Exception as e:  # noqa: BLE001 - one bad source must not kill the briefing
             res = []
             st = {"ok": False, "fetched": 0, "error": f"{type(e).__name__}: {e}"[:200]}
@@ -582,7 +608,10 @@ async def gather_news(q: Query, progress: ProgressCb | None = None,
         status[name] = st
         collected.extend(res)
         if progress:
-            await progress(name, st)
+            try:
+                await progress(name, st)
+            except Exception:  # noqa: BLE001 - a broken progress callback must not abort the briefing
+                log.warning("progress callback failed for %s", name, exc_info=True)
 
     try:
         await asyncio.gather(*(run(n, f) for n, f in sources))
