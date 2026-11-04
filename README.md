@@ -11,6 +11,8 @@ using the official [`a2a-sdk`](https://github.com/a2aproject/a2a-python) (v1.3.1
 No API keys or LLMs are needed for either.
 
 ## Quick start
+Requires Python 3.11+ (`asyncio.timeout` is used in the briefing agent).
+
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt

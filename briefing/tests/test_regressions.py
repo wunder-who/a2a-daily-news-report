@@ -126,3 +126,11 @@ async def test_inner_timeout_error_is_not_labelled_as_source_timeout():
     _, status = await gather_news(Query(), sources=[("inner", inner_timeout)])
     err = status["inner"]["error"]
     assert "upstream read timed out" in err and "after" not in err
+
+
+async def test_bare_timeout_error_has_message():
+    """A bare TimeoutError() raised inside a source must render 'timed out', not an empty message."""
+    async def inner(c, q):
+        raise asyncio.TimeoutError()
+    _, st = await gather_news(Query(sections=["world"]), sources=[("In", inner)])
+    assert st["In"]["error"] == "TimeoutError: timed out"

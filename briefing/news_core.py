@@ -604,7 +604,7 @@ async def gather_news(q: Query, progress: ProgressCb | None = None,
             if cm is not None and cm.expired():  # our per-source deadline, not one raised inside the source
                 err = f"TimeoutError: timed out after {SOURCE_TIMEOUT_S}s"
             else:
-                err = f"{type(e).__name__}: {e or 'timed out'}"[:200]
+                err = f"{type(e).__name__}: {str(e) or 'timed out'}"[:200]
             st = {"ok": False, "fetched": 0, "error": err}
         except Exception as e:  # noqa: BLE001 - one bad source must not kill the briefing
             res = []
