@@ -1,5 +1,6 @@
 """World / politics sections: parsing, feeds, ranking, rendering."""
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 
 import httpx
 import pytest
@@ -42,20 +43,29 @@ def test_all_sources_respects_sections():
     assert "r/opensource" not in os_names
 
 
-NEWS_RSS = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>T</title>
+def _rfc822(dt: datetime) -> str:
+    return format_datetime(dt, usegmt=True)
+
+
+# Feed dates are relative to now so the items stay inside the briefing window as time passes.
+_FEED_NOW = datetime.now(timezone.utc)
+PUB_2H = _rfc822(_FEED_NOW - timedelta(hours=2))
+PUB_3H = _rfc822(_FEED_NOW - timedelta(hours=3))
+
+NEWS_RSS = f"""<?xml version="1.0"?><rss version="2.0"><channel><title>T</title>
 <item><title>Election called in Western Australia</title><link>https://n.test/wa</link>
-<pubDate>Tue, 03 Nov 2026 10:00:00 GMT</pubDate><description>Voters will go to the polls.</description></item>
+<pubDate>{PUB_2H}</pubDate><description>Voters will go to the polls.</description></item>
 <item><title>Summit opens in Geneva</title><link>https://n.test/geneva</link>
-<pubDate>Tue, 03 Nov 2026 09:00:00 GMT</pubDate><description>Leaders meet. Get our breaking news email, free app</description></item>
+<pubDate>{PUB_3H}</pubDate><description>Leaders meet. Get our breaking news email, free app</description></item>
 <item><title>Why the summit will fail</title><link>https://n.test/commentisfree/x</link>
-<pubDate>Tue, 03 Nov 2026 09:00:00 GMT</pubDate></item>
+<pubDate>{PUB_3H}</pubDate></item>
 <item><title>My favourite recipe</title><link>https://n.test/lifeandstyle/2026/recipe</link>
-<pubDate>Tue, 03 Nov 2026 09:00:00 GMT</pubDate></item>
+<pubDate>{PUB_3H}</pubDate></item>
 <item><title>Match report</title><link>https://n.test/sport/2026/match</link>
-<pubDate>Tue, 03 Nov 2026 09:00:00 GMT</pubDate></item>
+<pubDate>{PUB_3H}</pubDate></item>
 <item><title>Weekly wrap - podcast</title><link>https://n.test/audio/1</link>
-<pubDate>Tue, 03 Nov 2026 09:00:00 GMT</pubDate></item>
-</channel></rss>"""
+<pubDate>{PUB_3H}</pubDate></item>
+</channel></rss>""".encode()
 
 
 @respx.mock
