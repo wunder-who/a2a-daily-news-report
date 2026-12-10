@@ -1,8 +1,9 @@
 """A2A server: Daily Briefing agent — open source, world and politics news (a2a-sdk 1.3.1).
 
-Input: optional free text, e.g. "", "rust", "AI last 48h", "topic=kubernetes hours=72 limit=20",
+Input: non-empty free text ("today" gives the default briefing), e.g. "rust", "AI last 48h",
+"topic=kubernetes hours=72 limit=20",
 "sections=opensource,world,politics" (default: all three; "sections=opensource" = open source only).
-Output artifact `open-source-briefing` with two parts:
+Output artifact `daily-briefing` with two parts:
   - data part (application/json): {"query", "generated_at", "items": [...], "sources": {...}}
   - text part (text/markdown): a ready-to-read briefing
 Streaming: one status update per source as it finishes.
@@ -133,7 +134,7 @@ def build_card(host: str, port: int) -> AgentCard:
                 input_modes=["text/plain"],
                 output_modes=["application/json", "text/markdown"],
                 tags=["briefing", "daily", "markdown"],
-                examples=["", "sections=opensource,world,politics", "this week"],
+                examples=["today", "sections=opensource,world,politics", "this week"],
             ),
         ],
     )
